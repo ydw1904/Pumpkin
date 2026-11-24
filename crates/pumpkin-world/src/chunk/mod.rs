@@ -210,8 +210,11 @@ pub struct ChunkSections {
     pub min_y: i32,
 }
 
-/// The block palettes of a chunk's sections. Writers hold the write lock, and [`Self::read`]
-/// shares it.
+/// The block palettes of a chunk's sections.
+///
+/// Block reads through [`Self::unlocked`] take no lock and see each write as soon as it lands.
+/// Writers hold the write lock, and [`Self::read`] shares it for scans that must not see
+/// writes land halfway through.
 pub struct BlockSections {
     sections: Box<[BlockPalette]>,
     lock: RwLock<()>,
@@ -260,6 +263,12 @@ impl BlockSections {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         }
+    }
+
+    /// The palettes without a lock, for block reads that don't need a stable view of the chunk.
+    #[must_use]
+    pub fn unlocked(&self) -> &[BlockPalette] {
+        &self.sections
     }
 }
 
@@ -593,7 +602,7 @@ impl ChunkSections {
         let section_index = relative_y / BlockPalette::SIZE;
         let relative_y = relative_y % BlockPalette::SIZE;
         self.block_sections
-            .read()
+            .unlocked()
             .get(section_index)
             .map(|section| section.get(relative_x, relative_y, relative_z))
     }
@@ -987,8 +996,7 @@ impl ChunkData {
         let x = relative_x as i32;
         let y = relative_y as i32 + min_y;
         let z = relative_z as i32;
-        // Locked once for the whole column scan, not once per block read.
-        let sections = self.section.block_sections.read();
+        let sections = self.section.block_sections.unlocked();
 
         for &hm_type in &[
             ChunkHeightmapType::WorldSurface,

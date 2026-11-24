@@ -8247,7 +8247,7 @@ impl World {
             for chunk_x in get_section_cord(min.x)..=get_section_cord(max.x) {
                 self.level
                     .read_chunk_sync(&Vector2::new(chunk_x, chunk_z), |chunk| {
-                        let sections = chunk.section.block_sections.read();
+                        let sections = chunk.section.block_sections.unlocked();
                         let (start_x, start_z) = (chunk_x * chunk_width, chunk_z * chunk_width);
                         for z in min.z.max(start_z)..=max.z.min(start_z + chunk_width - 1) {
                             for y in bottom..=top {

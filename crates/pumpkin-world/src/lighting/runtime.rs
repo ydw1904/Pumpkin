@@ -203,7 +203,7 @@ impl LightStorage for LevelLightStorage<'_> {
         let (local_x, local_z) = ((x & 15) as usize, (z & 15) as usize);
         self.level
             .read_chunk_sync(&Vector2::new(x >> 4, z >> 4), |chunk| {
-                let sections = chunk.section.block_sections.read();
+                let sections = chunk.section.block_sections.unlocked();
                 // Only scan from the highest section with blocks; air never stops sky light.
                 let top_y = sections
                     .iter()

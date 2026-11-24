@@ -620,17 +620,17 @@ impl Level {
         // Use the bitmask to skip sections
         let mask = chunk.section.randomly_ticking_mask.load(Ordering::Relaxed);
         if mask != 0 {
-            let sections = chunk.section.block_sections.read();
+            let sections = chunk.section.block_sections.unlocked();
             let min_y = chunk.section.min_y;
 
-            for i in 0..chunk.section.count {
+            for (i, section) in sections.iter().enumerate() {
                 if (mask & (1 << i)) == 0 {
                     continue;
                 }
                 let y_base = min_y + (i as i32 * 16);
                 for _ in 0..samples_per_section {
                     let position = random_pos(chunk_x_base, y_base, chunk_z_base, 15);
-                    let block_state_id = sections[i].get(
+                    let block_state_id = section.get(
                         (position.0.x - chunk_x_base) as usize,
                         (position.0.y - y_base) as usize,
                         (position.0.z - chunk_z_base) as usize,
