@@ -352,16 +352,12 @@ impl HopperBlockEntity {
     #[allow(clippy::too_many_lines)]
     fn suck_in_items(&self, world: &Arc<World>) -> bool {
         let pos_up = &self.position.up();
-        let mut search_event = crate::plugin::api::events::inventory::hopper_inventory_search::HopperInventorySearchEvent::new(
-            self.position,
-            *pos_up,
-        );
-        if let Some(server) = world.server.upgrade() {
-            server
-                .plugin_manager
-                .fire_blocking(&server, &mut search_event);
-        }
-        if search_event.cancelled {
+        if world.cancelled_by_plugin(|| {
+            crate::plugin::api::events::inventory::hopper_inventory_search::HopperInventorySearchEvent::new(
+                self.position,
+                *pos_up,
+            )
+        }) {
             return false;
         }
 
@@ -424,23 +420,19 @@ impl HopperBlockEntity {
                 .get_item_stack()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            (stack.is_empty(), stack.item.registry_key.to_string())
+            (stack.is_empty(), stack.item.registry_key)
         };
         if is_empty {
             return false;
         }
-        let mut pickup_event =
+        let cancelled = world.cancelled_by_plugin(|| {
             crate::plugin::api::events::inventory::inventory_pickup_item::InventoryPickupItemEvent::new(
                 self.position,
                 item_entity.get_entity().entity_id,
-                registry_key,
-            );
-        if let Some(server) = world.server.upgrade() {
-            server
-                .plugin_manager
-                .fire_blocking(&server, &mut pickup_event);
-        }
-        !pickup_event.cancelled && Self::add_item_entity(self, item_entity)
+                registry_key.to_string(),
+            )
+        });
+        !cancelled && Self::add_item_entity(self, item_entity)
     }
 
     /// Vanilla `entityInside`: an item entity in the suction area is taken in during its own
@@ -547,18 +539,14 @@ impl HopperBlockEntity {
                 if item.is_empty() {
                     continue;
                 }
-                let mut move_event = crate::plugin::api::events::inventory::inventory_move_item::InventoryMoveItemEvent::new(
-                    self.position,
-                    target_pos,
-                    item.item.registry_key.to_string(),
-                    1,
-                );
-                if let Some(server) = world.server.upgrade() {
-                    server
-                        .plugin_manager
-                        .fire_blocking(&server, &mut move_event);
-                }
-                if move_event.cancelled {
+                if world.cancelled_by_plugin(|| {
+                    crate::plugin::api::events::inventory::inventory_move_item::InventoryMoveItemEvent::new(
+                        self.position,
+                        target_pos,
+                        item.item.registry_key.to_string(),
+                        1,
+                    )
+                }) {
                     continue;
                 }
                 // Vanilla `HopperBlockEntity.ejectItems`: actually remove the item from the

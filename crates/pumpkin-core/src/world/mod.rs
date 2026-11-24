@@ -18,6 +18,7 @@ use pumpkin_protocol::codec::data_component::data_to_proto_sound;
 use pumpkin_world::generation::proto_chunk::{GenerationCache, ProtoChunk, StructureEntity};
 use pumpkin_world::poi::{PoiStorage, SectionPos};
 use rayon::prelude::*;
+use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, RwLock, Weak};
 use std::{collections::HashMap, sync::atomic::Ordering};
@@ -211,6 +212,7 @@ pub mod weather;
 pub use environment::EnvironmentAttributes;
 pub use pumpkin_data::environment_attribute::{Activity, MoonPhase};
 
+use crate::plugin::PluginManager;
 use crate::plugin::api::events::{Cancellable, Payload};
 use crate::world::natural_spawner::{ChunkSpawns, SpawnState, spawn_for_chunk};
 use crate::world::player_touch::touch_entities;
@@ -327,6 +329,9 @@ pub struct World {
     pub worldborder: std::sync::Mutex<Worldborder>,
     /// The world's time, including counting ticks for weather, time cycles, and statistics.
     pub level_time: std::sync::Mutex<LevelTime>,
+    /// `level_time.world_age`, readable without the lock. Hoppers, pistons and pathfinding read
+    /// it every tick, from parallel entity islands too.
+    game_time: AtomicI64,
     /// The type of dimension the world is in.
     pub dimension: Dimension,
     pub sea_level: i32,
@@ -337,6 +342,9 @@ pub struct World {
     /// Block Behaviour
     pub block_registry: Arc<BlockRegistry>,
     pub server: Weak<Server>,
+    /// `server.plugin_manager`, so ticks can ask whether a plugin listens without upgrading
+    /// `server`, whose reference count every ticking thread would write to.
+    plugin_manager: std::sync::OnceLock<Arc<PluginManager>>,
     synced_block_event_queue: std::sync::Mutex<BlockEventQueue>,
     /// Vanilla `ServerLevel.handlingTick`. Per world, because worlds tick in parallel; commands
     /// run after all worlds ticked, so they never see it set.
@@ -611,6 +619,7 @@ impl World {
                 .map(|server| server.scoreboard.clone())
                 .unwrap_or_default(),
             worldborder: std::sync::Mutex::new(worldborder),
+            game_time: AtomicI64::new(level_time.world_age),
             level_time: std::sync::Mutex::new(level_time),
             dimension,
             weather: std::sync::Mutex::new(weather),
@@ -640,6 +649,7 @@ impl World {
             forced_chunks: std::sync::Mutex::new(forced_chunks),
             timed_tickets: std::sync::Mutex::new(timed_tickets),
             server,
+            plugin_manager: std::sync::OnceLock::new(),
             block_entities: DashMap::with_shard_amount(TICK_SCANNED_MAP_SHARDS),
             block_entity_tickers: block_entity_tickers::BlockEntityTickers::default(),
             block_listeners: game_event::BlockListenerRegistry::default(),
@@ -2861,6 +2871,7 @@ impl World {
             // `forceGameTimeSynchronization` in `Server::tick_worlds`, *before*
             // this increment. The clocks already ticked in `Server::tick_clocks`.
             level_time.tick_game_time();
+            self.game_time.store(level_time.world_age, Relaxed);
 
             // Auto-save logic
             if level_time.world_age % 100 == 0 {
@@ -3720,10 +3731,16 @@ impl World {
     }
 
     pub fn get_world_age(&self) -> i64 {
+        self.game_time.load(Relaxed)
+    }
+
+    #[cfg(test)]
+    pub fn set_world_age(&self, world_age: i64) {
         self.level_time
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age
+            .world_age = world_age;
+        self.game_time.store(world_age, Relaxed);
     }
 
     /// Vanilla `MinecraftServer.forceGameTimeSynchronization`.
@@ -5863,13 +5880,26 @@ impl World {
 
     /// Fires the event built by `event`, or returns `None` without building it when no plugin listens.
     pub fn plugin_event<E: Payload + 'static>(&self, event: impl FnOnce() -> E) -> Option<E> {
-        let server = self.server.upgrade()?;
-        if !server.plugin_manager.has_handlers::<E>() {
+        if !self.plugins_listen::<E>() {
             return None;
         }
+        let server = self.server.upgrade()?;
         let mut event = event();
         server.plugin_manager.fire_blocking(&server, &mut event);
         Some(event)
+    }
+
+    /// Whether a plugin listens to `E`.
+    pub fn plugins_listen<E: Payload + 'static>(&self) -> bool {
+        if let Some(plugin_manager) = self.plugin_manager.get() {
+            return plugin_manager.has_handlers::<E>();
+        }
+        let Some(server) = self.server.upgrade() else {
+            return false;
+        };
+        self.plugin_manager
+            .get_or_init(|| server.plugin_manager.clone())
+            .has_handlers::<E>()
     }
 
     /// Whether a plugin cancelled the event, see [`Self::plugin_event`].
@@ -10682,11 +10712,7 @@ mod tests {
 
         let folder = tempfile::tempdir()?;
         let world = world(&folder);
-        world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 21;
+        world.set_world_age(21);
         let chunk = Vector2::new(0, 0);
         world
             .level

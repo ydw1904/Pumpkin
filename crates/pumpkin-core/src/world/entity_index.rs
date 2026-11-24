@@ -499,16 +499,19 @@ impl EntityIndex {
     fn with_index<T>(
         &self,
         entities: &ArcSwap<Registry>,
-        query: impl FnOnce(&Index, Arc<Registry>) -> T,
+        query: impl FnOnce(&Index, &Arc<Registry>) -> T,
     ) -> T {
         let index = self
             .inner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let registry = entities.load_full();
+        // Borrowed, not cloned: most queries find nothing, and the list's reference count is
+        // another line every querying thread would write to.
+        let registry = entities.load();
         if index.matches(&registry) {
-            return query(&index, registry);
+            return query(&index, &registry);
         }
+        drop(registry);
         drop(index);
         let mut index = self
             .inner
@@ -518,7 +521,7 @@ impl EntityIndex {
         if !index.matches(&registry) {
             index.sync(&registry);
         }
-        query(&index, registry)
+        query(&index, &registry)
     }
 
     fn with_players<T>(
@@ -561,14 +564,16 @@ impl EntityIndex {
         keep: F,
     ) -> impl Iterator<Item = Arc<dyn EntityBase>> + use<F> {
         let (mut slots, registry) = self.with_index(entities, |index, registry| {
-            (index.candidates(&area, registry.len()), registry)
+            let mut slots = index.candidates(&area, registry.len());
+            slots.retain(|&slot| keep(registry[slot].as_ref()));
+            let registry = (!slots.is_empty()).then(|| registry.clone());
+            (slots, registry)
         });
-        slots.retain(|&slot| keep(registry[slot].as_ref()));
         // Keep the registry order, including entities spanning several cells.
         slots.sort_unstable();
         slots.dedup();
         slots.into_iter().filter_map(move |slot| {
-            let entity = &registry[slot];
+            let entity = &registry.as_ref()?[slot];
             area.intersects(&entity.get_entity().bounding_box.load())
                 .then(|| entity.clone())
         })
@@ -594,7 +599,7 @@ impl EntityIndex {
         area: BoundingBox,
     ) -> impl Iterator<Item = Arc<dyn EntityBase>> + use<> {
         let (slots, registry) = self.with_index(entities, |index, registry| {
-            (index.listeners.clone(), registry)
+            (index.listeners.clone(), registry.clone())
         });
         slots.into_iter().filter_map(move |slot| {
             let entity = &registry[slot];
@@ -605,8 +610,9 @@ impl EntityIndex {
 
     /// Calls `f` on every mob, in list order, without holding the index lock.
     pub fn for_each_mob(&self, entities: &ArcSwap<Registry>, mut f: impl FnMut(&dyn EntityBase)) {
-        let (slots, registry) =
-            self.with_index(entities, |index, registry| (index.mobs.clone(), registry));
+        let (slots, registry) = self.with_index(entities, |index, registry| {
+            (index.mobs.clone(), registry.clone())
+        });
         for slot in slots {
             f(registry[slot].as_ref());
         }

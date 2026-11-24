@@ -4374,11 +4374,7 @@ mod navigation_update_tests {
     }
 
     fn mob(world: Arc<World>) -> MobEntity {
-        world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 21;
+        world.set_world_age(21);
         let mob = MobEntity::new(Entity::new(
             world,
             Vector3::new(0.5, 64.0, 0.5),
@@ -4537,11 +4533,7 @@ mod navigation_update_tests {
         let first = world(&first_folder);
         let second = world(&second_folder);
         let mob = mob(first.clone());
-        second
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 21;
+        second.set_world_age(21);
         {
             let mut navigator = mob
                 .navigator

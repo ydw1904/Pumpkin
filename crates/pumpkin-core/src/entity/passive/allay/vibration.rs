@@ -235,11 +235,7 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .has_current()
         );
-        world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 1;
+        world.set_world_age(1);
         allay.tick_vibration();
         let nbt = allay
             .vibration

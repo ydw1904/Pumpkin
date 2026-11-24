@@ -3123,11 +3123,7 @@ mod tests {
         let path = navigation.create_path(&living, Vector3::new(8.0, 64.0, 0.0), 0);
         navigation.move_to_path(path, 1.0, &living);
         navigation.can_reach_within(&living, Vector3::new(0.0, 64.0, 8.0), 1.0);
-        world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 21;
+        world.set_world_age(21);
         navigation.recompute_path(&living);
         let target = navigation.get_path().map(Path::get_target);
         world.level.shutdown().await;
@@ -3186,22 +3182,14 @@ mod tests {
             .get_path_mut()
             .ok_or("missing initial route")?
             .set_next_node_index(2);
-        world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 20;
+        world.set_world_age(20);
         navigation.recompute_path(&living);
         assert_eq!(
             navigation.get_path().map(Path::get_next_node_index),
             Some(2)
         );
         living.entity.on_ground.store(false, Ordering::Relaxed);
-        world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age = 21;
+        world.set_world_age(21);
         navigation.recompute_path(&living);
         assert_eq!(
             navigation.get_path().map(Path::get_next_node_index),
