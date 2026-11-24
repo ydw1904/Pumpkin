@@ -65,7 +65,7 @@ impl BlockStateCodec {
 mod test {
     use pumpkin_data::BlockStateId;
 
-    use crate::chunk::palette::BLOCK_NETWORK_MAX_BITS;
+    use crate::chunk::block_palette::BLOCK_NETWORK_MAX_BITS;
 
     #[test]
     fn proper_network_bits_per_entry() {

@@ -10,11 +10,13 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use std::ops::Deref;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use thiserror::Error;
 
+pub(crate) mod block_palette;
 pub mod format;
 pub mod io;
 pub mod palette;
@@ -208,25 +210,56 @@ pub struct ChunkSections {
     pub min_y: i32,
 }
 
-/// The block palettes of a chunk's sections.
-pub struct BlockSections(RwLock<Box<[BlockPalette]>>);
+/// The block palettes of a chunk's sections. Writers hold the write lock, and [`Self::read`]
+/// shares it.
+pub struct BlockSections {
+    sections: Box<[BlockPalette]>,
+    lock: RwLock<()>,
+}
+
+/// Access to the section palettes while holding the section lock.
+pub struct BlockSectionsGuard<'a, G> {
+    sections: &'a [BlockPalette],
+    _guard: G,
+}
+
+impl<G> Deref for BlockSectionsGuard<'_, G> {
+    type Target = [BlockPalette];
+
+    fn deref(&self) -> &[BlockPalette] {
+        self.sections
+    }
+}
 
 impl BlockSections {
     #[must_use]
     pub const fn new(sections: Box<[BlockPalette]>) -> Self {
-        Self(RwLock::new(sections))
+        Self {
+            sections,
+            lock: RwLock::new(()),
+        }
     }
 
-    pub fn read(&self) -> RwLockReadGuard<'_, Box<[BlockPalette]>> {
-        self.0
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// The palettes, with writes held off until the guard drops.
+    pub fn read(&self) -> BlockSectionsGuard<'_, RwLockReadGuard<'_, ()>> {
+        BlockSectionsGuard {
+            sections: &self.sections,
+            _guard: self
+                .lock
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        }
     }
 
-    fn write(&self) -> RwLockWriteGuard<'_, Box<[BlockPalette]>> {
-        self.0
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// The palettes for [`BlockPalette::set_locked`].
+    fn write(&self) -> BlockSectionsGuard<'_, RwLockWriteGuard<'_, ()>> {
+        BlockSectionsGuard {
+            sections: &self.sections,
+            _guard: self
+                .lock
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        }
     }
 }
 
@@ -250,7 +283,7 @@ impl ChunkSections {
         self.block_sections
             .read()
             .iter()
-            .flat_map(|section| section.iter())
+            .flat_map(BlockPalette::iter)
             .collect()
     }
 
@@ -617,18 +650,18 @@ impl ChunkSections {
         let relative_y = relative_y % BlockPalette::SIZE;
 
         // Keep lock order consistent to avoid deadlocks: block sections first, then random-tick cache.
-        let mut sections = self.block_sections.write();
+        let sections = self.block_sections.write();
         let mut random_tick_sections_guard = self
             .random_tick_sections
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(section) = sections.get_mut(section_index) {
+        if let Some(section) = sections.get(section_index) {
             if !condition(section.get(relative_x, relative_y, relative_z)) {
                 return None;
             }
             let replaced_block_state_id =
-                section.set(relative_x, relative_y, relative_z, block_state_id);
+                section.set_locked(relative_x, relative_y, relative_z, block_state_id);
             if replaced_block_state_id == block_state_id {
                 return Some(replaced_block_state_id);
             }
@@ -845,7 +878,7 @@ impl ChunkData {
         let min_y = self.section.min_y;
         let mut results = Vec::new();
 
-        let mut sections = self.section.block_sections.write();
+        let sections = self.section.block_sections.write();
         let mut random_tick_sections_guard = self
             .section
             .random_tick_sections
@@ -864,8 +897,8 @@ impl ChunkData {
             let section_index = rel_y / BlockPalette::SIZE;
             let sub_y = rel_y % BlockPalette::SIZE;
 
-            if let Some(section) = sections.get_mut(section_index) {
-                let replaced_id = section.set(rel_x, sub_y, rel_z, new_state_id);
+            if let Some(section) = sections.get(section_index) {
+                let replaced_id = section.set_locked(rel_x, sub_y, rel_z, new_state_id);
                 if replaced_id != new_state_id {
                     modified = true;
                     changed_columns.insert((rel_x, rel_z));

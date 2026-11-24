@@ -222,7 +222,7 @@ impl Chunk {
                 proto_chunk
                     .block_sections
                     .get(section_index)
-                    .map_or(BlockPalette::Homogeneous(BlockStateId::AIR), |section| {
+                    .map_or(BlockPalette::homogeneous(BlockStateId::AIR), |section| {
                         section.to_palette()
                     })
             })

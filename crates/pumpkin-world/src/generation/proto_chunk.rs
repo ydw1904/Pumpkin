@@ -311,7 +311,7 @@ impl ProtoSection {
     /// The level chunk palette holding the same blocks.
     pub(crate) fn to_palette(&self) -> BlockPalette {
         match self {
-            Self::Single(state) => BlockPalette::Homogeneous(*state),
+            Self::Single(state) => BlockPalette::homogeneous(*state),
             _ => BlockPalette::from_fn(|x, y, z| {
                 self.get(ProtoChunk::local_pos_to_block_index(
                     x as i32, y as i32, z as i32,
@@ -564,7 +564,7 @@ impl ProtoChunk {
 
             // A new proto chunk is all air, so only other blocks need copying. The heightmaps
             // are restored below instead of being updated block by block.
-            if !matches!(block_palette, BlockPalette::Homogeneous(id) if *id == BlockStateId::AIR) {
+            if block_palette.single_state() != Some(BlockStateId::AIR) {
                 for x in 0..16 {
                     for y in 0..16 {
                         let local_y = section_base_y + y as i32 + y_offset;
