@@ -418,11 +418,7 @@ impl EndGatewayBlockEntity {
     /// Vanilla `ChunkAccess.getHighestSectionPosition`: the bottom of the highest section with a
     /// block other than air, `None` when there is none (vanilla then returns the minimum y).
     fn highest_section_position(chunk: &SyncChunk) -> Option<i32> {
-        let sections = chunk
-            .section
-            .block_sections
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sections = chunk.section.block_sections.read();
         sections
             .iter()
             .rposition(|section| section.non_air_block_count() != 0)

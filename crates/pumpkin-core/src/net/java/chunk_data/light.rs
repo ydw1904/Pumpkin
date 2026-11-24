@@ -57,13 +57,7 @@ pub fn light_sections_with_data(
             }
         }
     };
-    mark(
-        &chunk
-            .section
-            .block_sections
-            .read()
-            .map_err(|_| WritingError::Message("block_sections lock poisoned".into()))?,
-    );
+    mark(&chunk.section.block_sections.read());
     for dx in -1..=1 {
         for dz in -1..=1 {
             if dx == 0 && dz == 0 {
@@ -72,13 +66,7 @@ pub fn light_sections_with_data(
             level
                 .loaded_chunks
                 .read(&Vector2::new(chunk.x + dx, chunk.z + dz), |neighbour| {
-                    mark(
-                        &neighbour
-                            .section
-                            .block_sections
-                            .read()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner),
-                    );
+                    mark(&neighbour.section.block_sections.read());
                 });
         }
     }

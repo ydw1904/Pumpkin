@@ -72,11 +72,7 @@ pub fn write_chunk_data(
 
     {
         let mut blocks_and_biomes_buf = Vec::new();
-        let block_sections = chunk
-            .section
-            .block_sections
-            .read()
-            .map_err(|_| WritingError::Message("block_sections read lock poisoned".into()))?;
+        let block_sections = chunk.section.block_sections.read();
         let biome_sections = chunk
             .section
             .biome_sections

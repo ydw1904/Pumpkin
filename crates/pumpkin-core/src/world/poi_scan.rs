@@ -37,11 +37,7 @@ fn collect_section_palette(
 
 /// The POI blocks of each section of `chunk`.
 pub(crate) fn collect_chunk(chunk: &ChunkData) -> Vec<(SectionPos, Vec<(BlockPos, PoiType)>)> {
-    let palettes = chunk
-        .section
-        .block_sections
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let palettes = chunk.section.block_sections.read();
     let base_y = chunk.section.min_y / 16;
     palettes
         .iter()

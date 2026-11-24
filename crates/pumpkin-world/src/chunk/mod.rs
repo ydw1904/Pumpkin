@@ -10,9 +10,9 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use std::sync::RwLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use thiserror::Error;
 
 pub mod format;
@@ -201,11 +201,33 @@ pub struct ChunkEntityData {
 /// - Subchunks: 24 separate subchunks are stored.
 pub struct ChunkSections {
     pub count: usize,
-    pub block_sections: RwLock<Box<[BlockPalette]>>,
+    pub block_sections: BlockSections,
     pub random_tick_sections: RwLock<Option<Box<[RandomTickSectionCache]>>>,
     pub randomly_ticking_mask: std::sync::atomic::AtomicU32,
     pub biome_sections: RwLock<Box<[BiomePalette]>>,
     pub min_y: i32,
+}
+
+/// The block palettes of a chunk's sections.
+pub struct BlockSections(RwLock<Box<[BlockPalette]>>);
+
+impl BlockSections {
+    #[must_use]
+    pub const fn new(sections: Box<[BlockPalette]>) -> Self {
+        Self(RwLock::new(sections))
+    }
+
+    pub fn read(&self) -> RwLockReadGuard<'_, Box<[BlockPalette]>> {
+        self.0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, Box<[BlockPalette]>> {
+        self.0
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -227,7 +249,6 @@ impl ChunkSections {
     pub fn dump_blocks(&self) -> Vec<BlockStateId> {
         self.block_sections
             .read()
-            .unwrap()
             .iter()
             .flat_map(|section| section.iter())
             .collect()
@@ -441,7 +462,7 @@ impl ChunkSections {
 
         Self {
             count: num_sections,
-            block_sections: RwLock::new(block_sections),
+            block_sections: BlockSections::new(block_sections),
             random_tick_sections: RwLock::new(random_tick_sections),
             randomly_ticking_mask: std::sync::atomic::AtomicU32::new(randomly_ticking_mask),
             biome_sections: RwLock::new(biome_sections),
@@ -466,7 +487,7 @@ impl ChunkSections {
 
         Self {
             count,
-            block_sections: RwLock::new(block_sections),
+            block_sections: BlockSections::new(block_sections),
             random_tick_sections: RwLock::new(random_tick_sections),
             randomly_ticking_mask: std::sync::atomic::AtomicU32::new(randomly_ticking_mask),
             biome_sections: RwLock::new(biome_sections),
@@ -540,7 +561,6 @@ impl ChunkSections {
         let relative_y = relative_y % BlockPalette::SIZE;
         self.block_sections
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(section_index)
             .map(|section| section.get(relative_x, relative_y, relative_z))
     }
@@ -597,10 +617,7 @@ impl ChunkSections {
         let relative_y = relative_y % BlockPalette::SIZE;
 
         // Keep lock order consistent to avoid deadlocks: block sections first, then random-tick cache.
-        let mut sections = self
-            .block_sections
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sections = self.block_sections.write();
         let mut random_tick_sections_guard = self
             .random_tick_sections
             .write()
@@ -828,11 +845,7 @@ impl ChunkData {
         let min_y = self.section.min_y;
         let mut results = Vec::new();
 
-        let mut sections = self
-            .section
-            .block_sections
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sections = self.section.block_sections.write();
         let mut random_tick_sections_guard = self
             .section
             .random_tick_sections
@@ -942,11 +955,7 @@ impl ChunkData {
         let y = relative_y as i32 + min_y;
         let z = relative_z as i32;
         // Locked once for the whole column scan, not once per block read.
-        let sections = self
-            .section
-            .block_sections
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sections = self.section.block_sections.read();
 
         for &hm_type in &[
             ChunkHeightmapType::WorldSurface,
@@ -1083,7 +1092,6 @@ impl ChunkData {
         self.section
             .block_sections
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .enumerate()
             .rev()

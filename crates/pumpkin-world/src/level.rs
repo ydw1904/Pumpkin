@@ -620,11 +620,7 @@ impl Level {
         // Use the bitmask to skip sections
         let mask = chunk.section.randomly_ticking_mask.load(Ordering::Relaxed);
         if mask != 0 {
-            let sections = chunk
-                .section
-                .block_sections
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let sections = chunk.section.block_sections.read();
             let min_y = chunk.section.min_y;
 
             for i in 0..chunk.section.count {

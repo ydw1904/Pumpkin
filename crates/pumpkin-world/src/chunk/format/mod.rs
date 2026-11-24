@@ -27,7 +27,7 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector2::Vector2;
 
 use super::{
-    ChunkData, ChunkHeightmaps, ChunkLight, ChunkParsingError, ChunkSections,
+    BlockSections, ChunkData, ChunkHeightmaps, ChunkLight, ChunkParsingError, ChunkSections,
     palette::{BiomePalette, BlockPalette},
     structure::{MAX_STRUCTURE_REFERENCES, StructureReference},
 };
@@ -461,7 +461,7 @@ impl ChunkData {
             ChunkSections::build_random_tick_sections_cache(&block_palettes);
         let section = ChunkSections {
             count: block_palettes.len(),
-            block_sections: RwLock::new(block_palettes.into_boxed_slice()),
+            block_sections: BlockSections::new(block_palettes.into_boxed_slice()),
             random_tick_sections: RwLock::new(random_tick_sections),
             randomly_ticking_mask: std::sync::atomic::AtomicU32::new(randomly_ticking_mask),
             biome_sections: RwLock::new(biome_palettes.into_boxed_slice()),
@@ -630,11 +630,7 @@ impl ChunkData {
             .heightmap
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let block_lock = self
-            .section
-            .block_sections
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let block_lock = self.section.block_sections.read();
         let biome_lock = self
             .section
             .biome_sections
@@ -858,11 +854,7 @@ impl ChunkData {
             .heightmap
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let block_lock = self
-            .section
-            .block_sections
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let block_lock = self.section.block_sections.read();
         let biome_lock = self
             .section
             .biome_sections
@@ -1188,7 +1180,7 @@ impl ChunkData {
             ChunkSections::build_random_tick_sections_cache(&block_palettes);
         let section = ChunkSections {
             count: block_palettes.len(),
-            block_sections: RwLock::new(block_palettes.into_boxed_slice()),
+            block_sections: BlockSections::new(block_palettes.into_boxed_slice()),
             random_tick_sections: RwLock::new(random_tick_sections),
             randomly_ticking_mask: std::sync::atomic::AtomicU32::new(randomly_ticking_mask),
             biome_sections: RwLock::new(biome_palettes.into_boxed_slice()),

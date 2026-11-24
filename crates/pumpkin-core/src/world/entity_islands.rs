@@ -1023,11 +1023,7 @@ fn section_holds(world: &World, x: i32, y: i32, z: i32, matches: impl Fn(&Block)
     world
         .level
         .read_chunk_sync(&Vector2::new(x, z), |chunk| {
-            let blocks = chunk
-                .section
-                .block_sections
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let blocks = chunk.section.block_sections.read();
             let index = y - get_section_cord(chunk.section.min_y);
             usize::try_from(index)
                 .ok()

@@ -547,10 +547,7 @@ impl ProtoChunk {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        let block_sections_guard = section_data
-            .block_sections
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let block_sections_guard = section_data.block_sections.read();
         let biome_sections_guard = section_data
             .biome_sections
             .read()

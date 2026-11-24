@@ -8048,11 +8048,7 @@ impl World {
             (get_section_cord(min.0.z)..=get_section_cord(max.0.z)).any(|chunk_z| {
                 self.level
                     .read_chunk_sync(&Vector2::new(chunk_x, chunk_z), |chunk| {
-                        let sections = chunk
-                            .section
-                            .block_sections
-                            .read()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let sections = chunk.section.block_sections.read();
                         let bottom = get_section_cord(chunk.section.min_y);
                         (min_section_y..=max_section_y).any(|section_y| {
                             usize::try_from(section_y - bottom)
@@ -8251,11 +8247,7 @@ impl World {
             for chunk_x in get_section_cord(min.x)..=get_section_cord(max.x) {
                 self.level
                     .read_chunk_sync(&Vector2::new(chunk_x, chunk_z), |chunk| {
-                        let sections = chunk
-                            .section
-                            .block_sections
-                            .read()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let sections = chunk.section.block_sections.read();
                         let (start_x, start_z) = (chunk_x * chunk_width, chunk_z * chunk_width);
                         for z in min.z.max(start_z)..=max.z.min(start_z + chunk_width - 1) {
                             for y in bottom..=top {
